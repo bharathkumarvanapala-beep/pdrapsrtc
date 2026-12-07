@@ -9,7 +9,7 @@ dotenv.config();
 
 const originListSchema = z
   .string()
-  .default('http://localhost:5173')
+  .default(process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173')
   .refine((value) => {
     const origins = value.split(',').map((item) => item.trim()).filter(Boolean);
     return origins.length > 0 && origins.every((item) => {

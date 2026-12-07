@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: apsrtc-smart-track
+    runtime: node
+    plan: free
+    buildCommand: npm ci --prefix backend --omit=dev && npm ci --prefix frontend --include=dev && npm run build --prefix frontend
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "false"
+      - key: GPS_SIMULATION_ENABLED
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GPS_LIVE_MAX_AGE_SECONDS
+        value: "60"
+      - key: GPS_AGING_MAX_AGE_SECONDS
+        value: "180"
+      - key: GPS_STALE_MAX_AGE_SECONDS
+        value: "300"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_SERVER_API_KEY
+        sync: false
+      - key: VITE_GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: VITE_GOOGLE_MAPS_MAP_ID
+        sync: false
+      - key: GPS_INGEST_API_KEY
+        sync: false
