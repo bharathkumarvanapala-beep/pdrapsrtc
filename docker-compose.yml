@@ -1,0 +1,95 @@
+# Hardened Docker Compose stack for APSRTC Smart Track.
+# Defaults to non-demo production settings; supply secrets via a root .env file or shell env.
+# Required variables (no hardcoded defaults):
+#   MONGO_INITDB_ROOT_PASSWORD  - Strong password for MongoDB root user
+#   JWT_SECRET                  - >= 32-char signing secret (required when NODE_ENV=production)
+#
+# Optional Google Maps Platform & GPS Ingest variables (graceful fallback when empty):
+#   GOOGLE_MAPS_SERVER_API_KEY  - Server-only key for Google Routes / Places API
+#   VITE_GOOGLE_MAPS_API_KEY    - Browser-restricted key baked into frontend build
+#   VITE_GOOGLE_MAPS_MAP_ID     - Optional Google Maps Cloud Map ID
+#   GPS_INGEST_API_KEY          - Shared key (`x-gps-api-key`) for POST /api/gps/ingest
+#
+# Optional overrides for local demonstration only:
+#   NODE_ENV=development DEMO_MODE=true GPS_SIMULATION_ENABLED=true
+
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-apsrtc_admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_INITDB_ROOT_PASSWORD in .env or environment}
+      MONGO_INITDB_DATABASE: ${MONGO_INITDB_DATABASE:-apsrtc_smart_track}
+    volumes:
+      - apsrtc-mongo-data:/data/db
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+      MONGODB_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME:-apsrtc_admin}:${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_INITDB_ROOT_PASSWORD in .env or environment}@mongo:27017/${MONGO_INITDB_DATABASE:-apsrtc_smart_track}?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>=32 chars) in .env or environment}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      GPS_SIMULATION_ENABLED: ${GPS_SIMULATION_ENABLED:-false}
+      GOOGLE_MAPS_SERVER_API_KEY: ${GOOGLE_MAPS_SERVER_API_KEY:-}
+      GPS_INGEST_API_KEY: ${GPS_INGEST_API_KEY:-}
+      GPS_LIVE_MAX_AGE_SECONDS: ${GPS_LIVE_MAX_AGE_SECONDS:-60}
+      GPS_AGING_MAX_AGE_SECONDS: ${GPS_AGING_MAX_AGE_SECONDS:-180}
+      GPS_STALE_MAX_AGE_SECONDS: ${GPS_STALE_MAX_AGE_SECONDS:-300}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
+        VITE_GOOGLE_MAPS_MAP_ID: ${VITE_GOOGLE_MAPS_MAP_ID:-}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  apsrtc-mongo-data:
