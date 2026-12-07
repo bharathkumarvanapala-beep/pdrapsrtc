@@ -101,13 +101,22 @@ test('resolveRoadDistanceBetweenPoints and searchJourneysWithRoadRouting use Goo
 });
 
 test('GET /api/journeys/search supports coordinate snapping, sortBy, and corridor-polyline fallback without key', async () => {
-  const res = await invokeApp(app, {
-    method: 'GET',
-    url: '/api/journeys/search?from=Paderu&to=Visakhapatnam&sortBy=shortest_road&travelMode=DRIVE',
-  });
-  assert.equal(res.status, 200);
-  assert.ok(res.json.direct.length >= 1);
-  assert.equal(res.json.direct[0].distanceSource, 'corridor-polyline');
-  assert.equal(res.json.meta.roadRouting.distanceSource, 'unavailable-google-maps-key-required');
-  assert.ok(['schedule-matched', 'indicative-buffer'].includes(res.json.alternatives[0]?.waitBasis ?? 'indicative-buffer'));
+  const prevKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  process.env.GOOGLE_MAPS_SERVER_API_KEY = '';
+  clearGoogleMapsCaches();
+  try {
+    const res = await invokeApp(app, {
+      method: 'GET',
+      url: '/api/journeys/search?from=Paderu&to=Visakhapatnam&sortBy=shortest_road&travelMode=DRIVE',
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.json.direct.length >= 1);
+    assert.equal(res.json.direct[0].distanceSource, 'corridor-polyline');
+    assert.equal(res.json.meta.roadRouting.distanceSource, 'unavailable-google-maps-key-required');
+    assert.ok(['schedule-matched', 'indicative-buffer'].includes(res.json.alternatives[0]?.waitBasis ?? 'indicative-buffer'));
+  } finally {
+    if (prevKey === undefined) delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
+    else process.env.GOOGLE_MAPS_SERVER_API_KEY = prevKey;
+    clearGoogleMapsCaches();
+  }
 });

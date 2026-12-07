@@ -35,7 +35,7 @@ const placesCache = new Map();
 const placeDetailsCache = new Map();
 
 export function getServerGoogleMapsApiKey() {
-  return String(env.GOOGLE_MAPS_SERVER_API_KEY ?? process.env.GOOGLE_MAPS_SERVER_API_KEY ?? '').trim();
+  return String(process.env.GOOGLE_MAPS_SERVER_API_KEY ?? env.GOOGLE_MAPS_SERVER_API_KEY ?? '').trim();
 }
 
 export function isServerGoogleMapsEnabled() {

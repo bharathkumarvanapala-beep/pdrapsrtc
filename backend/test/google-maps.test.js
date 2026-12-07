@@ -50,17 +50,26 @@ test('maps endpoints never expose GOOGLE_MAPS_SERVER_API_KEY and fallback cleanl
     clearGoogleMapsCaches();
   }
 
-  const unconfigured = await computeRoadRoute({
-    origin: { lat: 18.0815, lng: 82.6612 },
-    destination: { lat: 17.7231, lng: 83.3012 },
-  });
-  assert.equal(unconfigured.available, false);
-  assert.equal(unconfigured.distanceKm, null);
-  assert.equal(unconfigured.distanceSource, 'unavailable-google-maps-key-required');
-  assert.match(unconfigured.googleMapsDirectionsUrl, /^https:\/\/www\.google\.com\/maps\/dir\/\?/);
+  try {
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = '';
+    clearGoogleMapsCaches();
 
-  const placeDetailUnconfigured = await invokeApp(app, { method: 'GET', url: '/api/maps/places/ChIJ123' });
-  assert.equal(placeDetailUnconfigured.status, 503);
+    const unconfigured = await computeRoadRoute({
+      origin: { lat: 18.0815, lng: 82.6612 },
+      destination: { lat: 17.7231, lng: 83.3012 },
+    });
+    assert.equal(unconfigured.available, false);
+    assert.equal(unconfigured.distanceKm, null);
+    assert.equal(unconfigured.distanceSource, 'unavailable-google-maps-key-required');
+    assert.match(unconfigured.googleMapsDirectionsUrl, /^https:\/\/www\.google\.com\/maps\/dir\/\?/);
+
+    const placeDetailUnconfigured = await invokeApp(app, { method: 'GET', url: '/api/maps/places/ChIJ123' });
+    assert.equal(placeDetailUnconfigured.status, 503);
+  } finally {
+    if (prevKey === undefined) delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
+    else process.env.GOOGLE_MAPS_SERVER_API_KEY = prevKey;
+    clearGoogleMapsCaches();
+  }
 });
 
 test('POST /api/maps/routes validates waypoints and travelMode', async () => {
