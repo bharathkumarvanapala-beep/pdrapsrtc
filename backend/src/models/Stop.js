@@ -31,6 +31,9 @@ stopSchema.pre('save', function syncGeo() {
 
 stopSchema.index({ routeCodes: 1 });
 stopSchema.index({ geo: '2dsphere' }, { sparse: true });
-stopSchema.index({ name: 'text', code: 'text', city: 'text', mandal: 'text' });
+stopSchema.index(
+  { name: 'text', code: 'text', city: 'text', mandal: 'text' },
+  { default_language: 'none', language_override: 'textIndexLanguage' },
+);
 
 export default mongoose.models.Stop || mongoose.model('Stop', stopSchema);

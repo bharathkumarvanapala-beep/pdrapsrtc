@@ -39,6 +39,9 @@ const routeSchema = new mongoose.Schema({
 
 routeSchema.index({ stops: 1 });
 routeSchema.index({ origin: 1, destination: 1, active: 1 });
-routeSchema.index({ name: 'text', code: 'text', origin: 'text', destination: 'text' });
+routeSchema.index(
+  { name: 'text', code: 'text', origin: 'text', destination: 'text' },
+  { default_language: 'none', language_override: 'textIndexLanguage' },
+);
 
 export default mongoose.models.Route || mongoose.model('Route', routeSchema);

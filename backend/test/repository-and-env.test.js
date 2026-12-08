@@ -55,3 +55,15 @@ test('production env rejects DEMO_MODE=true or short JWT_SECRET and disables dem
   );
   assert.equal(disabledDemoRes.stdout.trim(), '503');
 });
+
+test('text indexes across KnowledgeDoc, Route, and Stop use language-neutral options so te/hi/multi docs succeed', async () => {
+  const { models } = await import('../src/models/index.js');
+  for (const name of ['knowledgeDocs', 'routes', 'stops']) {
+    const indexes = models[name].schema.indexes();
+    const textIdx = indexes.find(([fields]) => Object.values(fields).includes('text'));
+    assert.ok(textIdx, `${name} should define a text index`);
+    const [, options] = textIdx;
+    assert.equal(options.default_language, 'none', `${name} default_language must be none`);
+    assert.equal(options.language_override, 'textIndexLanguage', `${name} language_override must not use document language field`);
+  }
+});

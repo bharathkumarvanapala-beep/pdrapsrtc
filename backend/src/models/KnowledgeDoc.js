@@ -26,7 +26,7 @@ const knowledgeDocSchema = new mongoose.Schema({
 knowledgeDocSchema.index({ language: 1, category: 1, verified: 1 });
 knowledgeDocSchema.index(
   { title: 'text', content: 'text', tags: 'text', transliterations: 'text' },
-  { default_language: 'none' },
+  { default_language: 'none', language_override: 'textIndexLanguage' },
 );
 
 export default mongoose.models.KnowledgeDoc || mongoose.model('KnowledgeDoc', knowledgeDocSchema);
