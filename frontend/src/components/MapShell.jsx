@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Component, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { LocateFixed, Radio } from 'lucide-react';
 import { decodeEncodedPolyline, isGoogleMapsConfigured } from '../lib/googleMaps.js';
@@ -345,18 +345,38 @@ function LeafletMapCanvas({
   );
 }
 
+class MapErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return this.props.fallback?.(this.state.error?.message || 'Google Maps failed to render') ?? null;
+    }
+    return this.props.children;
+  }
+}
+
 export default function MapShell(props) {
   const [fallbackReason, setFallbackReason] = useState('');
   const useGoogle = !props.preferLeaflet && isGoogleMapsConfigured() && !fallbackReason;
 
   if (useGoogle) {
     return (
-      <Suspense fallback={<LeafletMapCanvas {...props} />}>
-        <GoogleMapCanvas
-          {...props}
-          onFallback={(reason) => setFallbackReason(reason || 'Google Maps unavailable')}
-        />
-      </Suspense>
+      <MapErrorBoundary fallback={(reason) => <LeafletMapCanvas {...props} fallbackReason={reason} />}>
+        <Suspense fallback={<LeafletMapCanvas {...props} />}>
+          <GoogleMapCanvas
+            {...props}
+            onFallback={(reason) => setFallbackReason(reason || 'Google Maps unavailable')}
+          />
+        </Suspense>
+      </MapErrorBoundary>
     );
   }
 

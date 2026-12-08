@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -82,6 +82,7 @@ export default function PassengerHome() {
   const [locationError, setLocationError] = useState('');
   const [formError, setFormError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [loadingHome, setLoadingHome] = useState(true);
   const [selectedStop, setSelectedStop] = useState(null);
   const [selectedBus, setSelectedBus] = useState(null);
   const [stopDirections, setStopDirections] = useState(null);
@@ -99,45 +100,59 @@ export default function PassengerHome() {
     return counts;
   }, [buses]);
 
-  useEffect(() => {
-    let alive = true;
-    Promise.all([fetchStops(), fetchGpsFleet(), apiRequest('/routes')])
-      .then(([stopPayload, fleetPayload, routePayload]) => {
-        if (!alive) return;
-        setStops(stopPayload.data ?? []);
-        setBuses(fleetPayload.data ?? []);
-        setRoutes(routePayload.data ?? []);
-        setLoadError('');
-      })
-      .catch((error) => {
-        if (alive) setLoadError(`${error.message}. Start the local backend to load routes, stops, and fleet telemetry.`);
-      });
+  const loadHomeData = useCallback(async () => {
+    setLoadingHome(true);
+    setLoadError('');
+    try {
+      const [stopPayload, fleetPayload, routePayload] = await Promise.all([
+        fetchStops(),
+        fetchGpsFleet(),
+        apiRequest('/routes'),
+      ]);
+      setStops(stopPayload.data ?? []);
+      setBuses(fleetPayload.data ?? []);
+      setRoutes(routePayload.data ?? []);
+    } catch (error) {
+      setLoadError(`${error.message || 'Backend temporarily unavailable'}. You can still use quick actions or retry.`);
+    } finally {
+      setLoadingHome(false);
+    }
 
     fetchPaderuNetwork()
-      .then((payload) => { if (alive) setPaderuInfo(payload?.data ?? payload ?? null); })
+      .then((payload) => setPaderuInfo(payload?.data ?? payload ?? null))
       .catch(() => {});
     fetchMapsConfig()
-      .then((payload) => { if (alive) setMapsConfig(payload?.data ?? null); })
+      .then((payload) => setMapsConfig(payload?.data ?? null))
       .catch(() => {});
     fetchSimulationStatus()
-      .then((payload) => { if (alive) setSimStatus(payload?.data ?? null); })
+      .then((payload) => setSimStatus(payload?.data ?? null))
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void loadHomeData();
 
     const socket = getDemoSocket('passenger');
     const update = (message) => {
-      const updates = new Map((message.positions ?? []).map((bus) => [String(bus.busId), bus]));
+      if (!alive) return;
+      const updates = new Map((message?.positions ?? []).map((bus) => [String(bus.busId), bus]));
       setBuses((current) =>
         current.map((bus) => (updates.has(String(bus._id)) ? { ...bus, ...updates.get(String(bus._id)), _id: bus._id } : bus)),
       );
     };
     socket.on('fleet:positions', update);
-    socket.connect();
+    try {
+      socket.connect();
+    } catch {
+      // Non-fatal if WebSocket is temporarily blocked
+    }
 
     return () => {
       alive = false;
       socket.off('fleet:positions', update);
     };
-  }, []);
+  }, [loadHomeData]);
 
   function locateMe() {
     setLocationError('');
@@ -314,8 +329,13 @@ export default function PassengerHome() {
           </div>
 
           {(formError || locationError || loadError) && (
-            <div className="passenger-inline-message" role="status">
-              {formError || locationError || loadError}
+            <div className="passenger-inline-message" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span>{formError || locationError || loadError}</span>
+              {loadError && !formError && (
+                <button type="button" className="button button-secondary" style={{ height: 28, padding: '0 10px', fontSize: 10 }} onClick={() => void loadHomeData()}>
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
@@ -437,7 +457,7 @@ export default function PassengerHome() {
           userLocation={userLocation}
           focusLocation={selectedStop?.location ?? selectedBus?.location}
           guideToStop={selectedStop}
-          directionsPolyline={stopDirections?.stopId === selectedStop?._id ? stopDirections.path : null}
+          directionsPolyline={stopDirections?.stopId && selectedStop?._id && stopDirections.stopId === selectedStop._id ? stopDirections.path : null}
           onSelectStop={(stop) => { setSelectedBus(null); setSelectedStop(stop); setStopDirections(null); }}
           onSelectBus={(bus) => { setSelectedStop(null); setSelectedBus(bus); setStopDirections(null); }}
           onDirectionsRequest={(stop) => { setSelectedBus(null); setSelectedStop(stop); void requestStopDirections(stop); }}
@@ -445,7 +465,14 @@ export default function PassengerHome() {
           showLegend
         />
 
-        {loadError && <div className="inline-alert error">{loadError}</div>}
+        {loadError && (
+          <div className="inline-alert error" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>{loadError}</span>
+            <button type="button" className="button button-secondary" onClick={() => void loadHomeData()}>
+              Retry connection
+            </button>
+          </div>
+        )}
         {userLocation && selectedStop && (
           <p className="map-guidance-note">
             {stopDirections?.stopId === selectedStop._id && stopDirections.distanceKm != null
@@ -481,11 +508,15 @@ export default function PassengerHome() {
               ))
             ) : (
               <div className="empty-state">
-                {userLocation
-                  ? 'No stop in the sample feed is within 60 km. Search manually or choose another place.'
-                  : stops.length
-                    ? 'Share your location to find nearby stops.'
-                    : 'Loading stop records…'}
+                {loadingHome
+                  ? 'Loading stop records…'
+                  : loadError
+                    ? 'Stop records are temporarily unavailable. Use Retry above or search manually.'
+                    : userLocation
+                      ? 'No stop in the sample feed is within 60 km. Search manually or choose another place.'
+                      : stops.length
+                        ? 'Share your location to find nearby stops.'
+                        : 'No stop records returned yet.'}
               </div>
             )}
           </div>

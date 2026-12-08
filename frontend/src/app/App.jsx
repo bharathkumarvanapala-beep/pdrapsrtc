@@ -1,8 +1,56 @@
-import { Suspense, lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Component, Suspense, lazy } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import PortalLayout from '../components/PortalLayout.jsx';
 import { portals } from '../data/portals.js';
+
+class PortalErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMessage: error?.message || 'Unexpected rendering error.' };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="panel" style={{ margin: '24px auto', maxWidth: 640, padding: 24 }}>
+        <h2 style={{ marginTop: 0 }}>Unable to load this view</h2>
+        <p style={{ color: '#516771', marginBottom: 16 }}>
+          {this.state.errorMessage} The rest of APSRTC Smart Track remains available.
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+          >
+            Retry view
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => window.location.reload()}
+          >
+            Reload page
+          </button>
+          <a className="button button-secondary" href="/passenger">
+            Passenger Home
+          </a>
+        </div>
+      </div>
+    );
+  }
+}
 
 const Overview = lazy(() => import('../features/overview/Overview.jsx'));
 const PortalPage = lazy(() => import('../features/portals/PortalPage.jsx'));
@@ -149,35 +197,40 @@ function RouteFallback() {
 }
 
 function PortalRoutes({ portal }) {
+  const location = useLocation();
   const homeItem = portal.items.find((item) => item.path === portal.home) ?? portal.items[0];
   const subItems = portal.items.filter((item) => item.path !== portal.home);
 
   return (
     <PortalLayout portal={portal}>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route index element={renderRouteElement(portal, homeItem)} />
-          {subItems.map((item) => (
-            <Route
-              key={item.path}
-              path={item.path.slice(portal.base.length + 1)}
-              element={renderRouteElement(portal, item)}
-            />
-          ))}
-          <Route path="*" element={<Navigate to={portal.base} replace />} />
-        </Routes>
-      </Suspense>
+      <PortalErrorBoundary resetKey={location.pathname}>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route index element={renderRouteElement(portal, homeItem)} />
+            {subItems.map((item) => (
+              <Route
+                key={item.path}
+                path={item.path.slice(portal.base.length + 1)}
+                element={renderRouteElement(portal, item)}
+              />
+            ))}
+            <Route path="*" element={<Navigate to={portal.base} replace />} />
+          </Routes>
+        </Suspense>
+      </PortalErrorBoundary>
     </PortalLayout>
   );
 }
 
 export default function App() {
   return (
-    <Routes>
-      {portals.map((portal) => (
-        <Route key={portal.id} path={`${portal.base}/*`} element={<PortalRoutes portal={portal} />} />
-      ))}
-      <Route path="*" element={<Navigate to="/passenger" replace />} />
-    </Routes>
+    <PortalErrorBoundary resetKey="root">
+      <Routes>
+        {portals.map((portal) => (
+          <Route key={portal.id} path={`${portal.base}/*`} element={<PortalRoutes portal={portal} />} />
+        ))}
+        <Route path="*" element={<Navigate to="/passenger" replace />} />
+      </Routes>
+    </PortalErrorBoundary>
   );
 }
