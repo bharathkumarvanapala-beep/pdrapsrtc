@@ -25,7 +25,9 @@ import {
   fetchFleet,
   fetchMapsConfig,
   fetchStops,
+  readActiveToken,
   searchJourneys as searchJourneysApi,
+  updatePassengerMe,
 } from '../../lib/api.js';
 import PassengerMap from './PassengerMap.jsx';
 import {
@@ -345,6 +347,9 @@ export default function JourneyPlanner({ assistance = false }) {
       return;
     }
     localStorage.setItem('apsrtc.passenger.follow', JSON.stringify(state));
+    if (readActiveToken('passenger')) {
+      void updatePassengerMe({ activeFollowPlan: state }).catch(() => {});
+    }
     setFollowSelection(state);
     setNotice(`Saved journey with ${state.busNumber}.`);
     navigate(`/passenger/follow-journey?busId=${encodeURIComponent(state.busId)}`);

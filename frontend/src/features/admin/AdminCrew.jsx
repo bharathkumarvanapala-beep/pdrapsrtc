@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Edit3, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
-import { createResource, deleteResource, fetchResource, updateResource } from '../../lib/api.js';
+import {
+  createResource,
+  createStaffUser,
+  deleteResource,
+  fetchResource,
+  fetchStaffUsers,
+  updateResource,
+  updateStaffUser,
+} from '../../lib/api.js';
 import {
   AdminAlerts,
   AdminAuthGate,
@@ -29,8 +37,11 @@ const emptyCrewForm = {
 export default function AdminCrew() {
   const auth = useAdminAuth();
   const [crewList, setCrewList] = useState([]);
+  const [staffUsers, setStaffUsers] = useState([]);
   const [buses, setBuses] = useState([]);
   const [depots, setDepots] = useState([]);
+  const [staffForm, setStaffForm] = useState({ name: '', email: '', password: '', role: 'crew', profileId: '' });
+  const [staffSaving, setStaffSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [dutyFilter, setDutyFilter] = useState('all');
@@ -53,10 +64,15 @@ export default function AdminCrew() {
       if (depotsRes.status === 'fulfilled') setDepots(depotsRes.value?.data ?? []);
 
       if (auth.token) {
-        const crewRes = await fetchResource('crew', {}, auth.token);
+        const [crewRes, usersRes] = await Promise.all([
+          fetchResource('crew', {}, auth.token),
+          fetchStaffUsers(auth.token).catch(() => ({ data: [] })),
+        ]);
         setCrewList(crewRes?.data ?? []);
+        setStaffUsers(usersRes?.data ?? []);
       } else {
         setCrewList([]);
+        setStaffUsers([]);
       }
     } catch (err) {
       setError(err.message);
@@ -295,6 +311,137 @@ export default function AdminCrew() {
           </table>
         </div>
       </section>
+
+      {auth.token && (
+        <section className="panel" style={{ marginTop: 14 }}>
+          <div className="panel-heading">
+            <div>
+              <h2>Portal Login Accounts (MongoDB)</h2>
+              <p>Create persistent login credentials for Crew, Intelligence, or Admin portals stored permanently in MongoDB.</p>
+            </div>
+            <span className="select-chip">{staffUsers.length} account{staffUsers.length === 1 ? '' : 's'}</span>
+          </div>
+
+          <form
+            className="module-form"
+            style={{ marginBottom: 14 }}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setError('');
+              setNotice('');
+              setStaffSaving(true);
+              try {
+                const payload = {
+                  name: staffForm.name,
+                  email: staffForm.email,
+                  password: staffForm.password,
+                  role: staffForm.role,
+                  ...(staffForm.role === 'crew' && staffForm.profileId ? { profileId: staffForm.profileId } : {}),
+                };
+                const res = await createStaffUser(payload, auth.token);
+                setStaffForm({ name: '', email: '', password: '', role: 'crew', profileId: '' });
+                setNotice(`Created persistent ${res?.data?.role ?? payload.role} account for ${res?.data?.email ?? payload.email}.`);
+                await loadAll();
+              } catch (err) {
+                setError(err.message);
+              } finally {
+                setStaffSaving(false);
+              }
+            }}
+          >
+            <label className="form-field">
+              Full name *
+              <input required minLength={2} value={staffForm.name} onChange={(e) => setStaffForm((s) => ({ ...s, name: e.target.value }))} placeholder="e.g. Paderu Lead Driver" />
+            </label>
+            <label className="form-field">
+              Email *
+              <input type="email" required value={staffForm.email} onChange={(e) => setStaffForm((s) => ({ ...s, email: e.target.value }))} placeholder="crew@apsrtc-smart-track.app" />
+            </label>
+            <label className="form-field">
+              Password (min 8 chars) *
+              <input type="password" required minLength={8} value={staffForm.password} onChange={(e) => setStaffForm((s) => ({ ...s, password: e.target.value }))} placeholder="At least 8 characters" />
+            </label>
+            <label className="form-field">
+              Portal role
+              <select value={staffForm.role} onChange={(e) => setStaffForm((s) => ({ ...s, role: e.target.value }))}>
+                <option value="crew">Crew</option>
+                <option value="intelligence">Intelligence</option>
+                <option value="admin">Admin</option>
+                <option value="passenger">Passenger</option>
+              </select>
+            </label>
+            {staffForm.role === 'crew' && (
+              <label className="form-field">
+                Link Crew Roster Profile
+                <select value={staffForm.profileId} onChange={(e) => setStaffForm((s) => ({ ...s, profileId: e.target.value }))}>
+                  <option value="">Default / General</option>
+                  {crewList.map((member) => (
+                    <option key={member._id} value={member._id}>
+                      {member.employeeCode} · {member.displayName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="form-submit" style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <button type="submit" className="button button-primary" disabled={staffSaving}>
+                <Plus size={14} /> {staffSaving ? 'Creating…' : 'Create portal account'}
+              </button>
+            </div>
+          </form>
+
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Linked Profile</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staffUsers.map((account) => (
+                  <tr key={account.id}>
+                    <td><strong>{account.displayName}</strong></td>
+                    <td>{account.email}</td>
+                    <td>{titleCase(account.role)}</td>
+                    <td>{account.profileId || '—'}</td>
+                    <td><AdminStatusPill status={account.active ? 'active' : 'offline'} /></td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={async () => {
+                          setError('');
+                          try {
+                            await updateStaffUser(account.id, { active: !account.active }, auth.token);
+                            setNotice(`${account.active ? 'Disabled' : 'Enabled'} login for ${account.email}.`);
+                            await loadAll();
+                          } catch (err) {
+                            setError(err.message);
+                          }
+                        }}
+                      >
+                        {account.active ? 'Disable' : 'Enable'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!staffUsers.length && (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>
+                      No staff/passenger UserAccount documents found in MongoDB yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <AdminModal
         open={modalOpen}

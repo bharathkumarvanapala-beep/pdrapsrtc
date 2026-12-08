@@ -7,13 +7,14 @@ import {
   createDemoToken,
   hashPassword,
   requireAuth,
+  requireRoles,
   revokeToken,
   signAuthToken,
   verifyPassword,
 } from '../../middleware/auth.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
-import { validateBody } from '../../middleware/validate.js';
-import { createRecord, findOneRecord, getRecord, listRecords } from '../../services/repository.js';
+import { validateBody, validateIdParam } from '../../middleware/validate.js';
+import { createRecord, findOneRecord, getRecord, listRecords, updateRecord } from '../../services/repository.js';
 
 const router = Router();
 
@@ -36,6 +37,25 @@ const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 
+const adminCreateUserSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(120).transform((value) => value.toLowerCase()),
+  phone: z.string().trim().max(24).optional().default(''),
+  homeCity: z.string().trim().max(80).optional().default(''),
+  password: z.string().min(8).max(128),
+  role: z.enum(['passenger', 'crew', 'admin', 'intelligence']),
+  profileId: z.string().trim().max(80).nullable().optional(),
+});
+
+const adminPatchUserSchema = z.object({
+  displayName: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().max(24).optional(),
+  role: z.enum(['passenger', 'crew', 'admin', 'intelligence']).optional(),
+  profileId: z.string().trim().max(80).nullable().optional(),
+  active: z.boolean().optional(),
+  password: z.string().min(8).max(128).optional(),
+}).refine((value) => Object.keys(value).length > 0, 'Provide at least one field to update.');
+
 function sanitizeUser(account, extra = {}) {
   return {
     id: account._id ?? account.id,
@@ -44,6 +64,7 @@ function sanitizeUser(account, extra = {}) {
     displayName: account.displayName,
     role: account.role,
     profileId: account.profileId ?? null,
+    active: account.active !== false,
     ...extra,
   };
 }
@@ -212,9 +233,90 @@ router.get('/me', requireAuth, asyncHandler(async (request, response) => {
   });
 }));
 
+router.get('/status', (_request, response) => {
+  response.json({
+    status: 'ok',
+    data: {
+      demoAuthEnabled: Boolean(env.DEMO_MODE && env.NODE_ENV !== 'production'),
+    },
+  });
+});
+
 router.post('/logout', requireAuth, asyncHandler(async (request, response) => {
   revokeToken(request.user?.jti);
   response.status(204).end();
+}));
+
+router.get('/users', requireAuth, requireRoles('admin'), asyncHandler(async (_request, response) => {
+  const users = await listRecords('users', {}, { sort: { createdAt: -1 } });
+  const data = users.map((account) => sanitizeUser(account, { createdAt: account.createdAt ?? null }));
+  response.json({ status: 'ok', data, count: data.length });
+}));
+
+router.post('/users', requireAuth, requireRoles('admin'), validateBody(adminCreateUserSchema), asyncHandler(async (request, response) => {
+  const { name, email, phone, homeCity, password, role, profileId } = request.validatedBody;
+  const existing = await findOneRecord('users', { email });
+  if (existing) {
+    return response.status(409).json({ status: 'error', message: 'An account with this email already exists.' });
+  }
+
+  let resolvedProfileId = profileId || null;
+  if (role === 'passenger' && !resolvedProfileId) {
+    const passenger = await createRecord('passengers', {
+      demoCode: `USR-${randomUUID().slice(0, 8).toUpperCase()}`,
+      displayName: name,
+      email,
+      phone,
+      homeCity,
+      favoriteRouteCodes: [],
+      favoriteStops: [],
+      accessibilityNotes: '',
+      savedPassengers: [],
+      savedJourneys: [],
+    });
+    resolvedProfileId = passenger._id;
+  } else if (role === 'crew' && resolvedProfileId) {
+    const crewMember = await getRecord('crew', resolvedProfileId);
+    if (!crewMember) {
+      return response.status(400).json({ status: 'error', message: `Crew roster profile "${resolvedProfileId}" was not found.` });
+    }
+  } else if (role === 'crew') {
+    const crewMember = await createRecord('crew', {
+      employeeCode: `STAFF-${randomUUID().slice(0, 6).toUpperCase()}`,
+      displayName: name,
+      role: 'driver',
+      phone,
+      shift: 'Morning',
+      dutyStatus: 'off_duty',
+    });
+    resolvedProfileId = crewMember._id;
+  } else if (!resolvedProfileId) {
+    resolvedProfileId = `${role}-${randomUUID().slice(0, 8)}`;
+  }
+
+  const created = await createRecord('users', {
+    email,
+    phone,
+    displayName: name,
+    passwordHash: hashPassword(password),
+    role,
+    profileId: resolvedProfileId,
+    active: true,
+  });
+
+  response.status(201).json({
+    status: 'ok',
+    data: sanitizeUser(created, { createdAt: created.createdAt ?? null }),
+  });
+}));
+
+router.patch('/users/:id', requireAuth, requireRoles('admin'), validateIdParam(), validateBody(adminPatchUserSchema), asyncHandler(async (request, response) => {
+  const { password, ...rest } = request.validatedBody;
+  const patch = { ...rest };
+  if (password) patch.passwordHash = hashPassword(password);
+  const updated = await updateRecord('users', request.params.id, patch);
+  if (!updated) return response.status(404).json({ status: 'error', message: 'User account not found.' });
+  response.json({ status: 'ok', data: sanitizeUser(updated, { createdAt: updated.createdAt ?? null }) });
 }));
 
 export default router;

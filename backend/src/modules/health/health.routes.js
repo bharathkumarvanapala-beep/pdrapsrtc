@@ -17,6 +17,7 @@ router.get('/', (_request, response) => {
     status: 'ok',
     service: 'apsrtc-smart-track-api',
     timestamp: new Date().toISOString(),
+    demoAuthEnabled: Boolean(env.DEMO_MODE && env.NODE_ENV !== 'production'),
     database: { status: databaseStatus },
   });
 });

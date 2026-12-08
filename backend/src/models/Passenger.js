@@ -35,6 +35,11 @@ const passengerSchema = new mongoose.Schema({
   },
   savedPassengers: [savedPassengerSchema],
   savedJourneys: [savedJourneySchema],
+  trustedContact: {
+    name: { type: String, default: '', trim: true },
+    contact: { type: String, default: '', trim: true },
+  },
+  activeFollowPlan: { type: mongoose.Schema.Types.Mixed, default: null },
 }, { timestamps: true, versionKey: false });
 
 export default mongoose.models.Passenger || mongoose.model('Passenger', passengerSchema);

@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, KeyRound, LogIn, LogOut, ShieldAlert, Sparkl
 import {
   clearAuthSession,
   createDemoSession,
+  fetchAuthStatus,
   loginAccount,
   logoutAccount,
   onAuthChange,
@@ -141,10 +142,21 @@ export function useAdminAuth() {
 }
 
 export function AdminAuthGate({ auth, onSignedIn, title = 'Admin authorization required' }) {
-  const [showCredentials, setShowCredentials] = useState(false);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [showCredentials, setShowCredentials] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
+
+  useEffect(() => {
+    fetchAuthStatus()
+      .then((res) => {
+        const enabled = Boolean(res?.data?.demoAuthEnabled);
+        setDemoAuthEnabled(enabled);
+        setShowCredentials(!enabled);
+      })
+      .catch(() => {});
+  }, []);
 
   if (auth.token) return null;
 
@@ -177,13 +189,15 @@ export function AdminAuthGate({ auth, onSignedIn, title = 'Admin authorization r
             <KeyRound size={15} color="#0d9584" /> {title}
           </strong>
           <span style={{ fontSize: 10, color: '#6b7e86' }}>
-            Admin write, crew, booking, SOS, and notification endpoints require an administrator token. Demo sign-in creates a short-lived local JWT.
+            Admin write, crew, booking, SOS, and notification endpoints require an administrator token.
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="button button-primary" onClick={handleDemo} disabled={auth.authBusy}>
-            <LogIn size={14} /> {auth.authBusy ? 'Signing in…' : 'Demo Admin Sign-in'}
-          </button>
+          {demoAuthEnabled && (
+            <button type="button" className="button button-primary" onClick={handleDemo} disabled={auth.authBusy}>
+              <LogIn size={14} /> {auth.authBusy ? 'Signing in…' : 'Demo Admin Sign-in'}
+            </button>
+          )}
           <button
             type="button"
             className="button"

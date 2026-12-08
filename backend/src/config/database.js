@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { env } from './env.js';
 import { demoData } from '../data/demo.data.js';
 import { models } from '../models/index.js';
+import { hashPassword } from '../middleware/auth.js';
 
 async function repairLegacyTextIndexes() {
   for (const model of Object.values(models)) {
@@ -48,6 +49,52 @@ export async function syncDemoSeedData() {
   }
 }
 
+export async function bootstrapStaffAccounts() {
+  const seeds = [
+    {
+      role: 'admin',
+      email: env.BOOTSTRAP_ADMIN_EMAIL,
+      password: env.BOOTSTRAP_ADMIN_PASSWORD,
+      displayName: env.BOOTSTRAP_ADMIN_NAME || 'Operations Admin',
+      profileId: 'admin-bootstrap',
+    },
+    {
+      role: 'crew',
+      email: env.BOOTSTRAP_CREW_EMAIL,
+      password: env.BOOTSTRAP_CREW_PASSWORD,
+      displayName: env.BOOTSTRAP_CREW_NAME || 'Duty Crew Officer',
+      profileId: env.BOOTSTRAP_CREW_PROFILE_ID || 'crew-01',
+    },
+    {
+      role: 'intelligence',
+      email: env.BOOTSTRAP_INTELLIGENCE_EMAIL,
+      password: env.BOOTSTRAP_INTELLIGENCE_PASSWORD,
+      displayName: env.BOOTSTRAP_INTELLIGENCE_NAME || 'Transit Intelligence Analyst',
+      profileId: 'intelligence-bootstrap',
+    },
+  ];
+
+  for (const seed of seeds) {
+    if (!seed.email || !seed.password) continue;
+    if (seed.password.length < 8) {
+      console.warn(`Skipping ${seed.role} bootstrap account: password must be at least 8 characters.`);
+      continue;
+    }
+    const email = seed.email.toLowerCase();
+    const existing = await models.users.findOne({ email }).lean();
+    if (existing) continue;
+    await models.users.create({
+      email,
+      displayName: seed.displayName,
+      passwordHash: hashPassword(seed.password),
+      role: seed.role,
+      profileId: seed.profileId,
+      active: true,
+    });
+    console.info(`Bootstrapped persistent ${seed.role} account in MongoDB.`);
+  }
+}
+
 export async function connectDatabase() {
   if (!env.MONGODB_URI) {
     console.info('MongoDB not configured; starting API without database connection.');
@@ -62,6 +109,7 @@ export async function connectDatabase() {
     ),
   );
   await syncDemoSeedData();
+  await bootstrapStaffAccounts();
   console.info('MongoDB connection established.');
   return { status: 'connected' };
 }

@@ -15,6 +15,7 @@ import {
   apiRequest,
   createComplaint,
   createDemoSession,
+  fetchAuthStatus,
   fetchPassengerComplaints,
   onAuthChange,
   readActiveToken,
@@ -32,6 +33,7 @@ const CATEGORIES = [
 
 export default function PassengerComplaints() {
   const [token, setToken] = useState(() => readActiveToken('passenger'));
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [routes, setRoutes] = useState([]);
   const [complaints, setComplaints] = useState([]);
   const [filterStatus, setFilterStatus] = useState('all');
@@ -58,6 +60,9 @@ export default function PassengerComplaints() {
   useEffect(() => {
     apiRequest('/routes')
       .then((res) => setRoutes(res.data ?? []))
+      .catch(() => {});
+    fetchAuthStatus()
+      .then((res) => setDemoAuthEnabled(Boolean(res?.data?.demoAuthEnabled)))
       .catch(() => {});
   }, []);
 
@@ -195,10 +200,14 @@ export default function PassengerComplaints() {
             <span>Use your passenger account or quick demo sign-in so complaints stay tied to your profile.</span>
           </div>
           <div className="selection-card-actions">
-            <button type="button" className="button button-primary" onClick={handleDemoSignIn}>
-              <LogIn size={14} /> Demo sign in
-            </button>
-            <Link className="button button-secondary" to="/passenger/profile">Account login</Link>
+            {demoAuthEnabled && (
+              <button type="button" className="button button-primary" onClick={handleDemoSignIn}>
+                <LogIn size={14} /> Demo sign in
+              </button>
+            )}
+            <Link className={`button ${demoAuthEnabled ? 'button-secondary' : 'button-primary'}`} to="/passenger/profile">
+              Sign in / Create account
+            </Link>
           </div>
         </div>
       )}

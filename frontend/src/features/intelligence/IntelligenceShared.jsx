@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, LogIn, RefreshCw, Sparkles } from 'lucide-react';
-import { createDemoSession, onAuthChange, readActiveToken, readDemoToken } from '../../lib/api.js';
+import { clearAuthSession, createDemoSession, fetchAuthStatus, loginAccount, onAuthChange, readActiveToken, readDemoToken } from '../../lib/api.js';
 
 export const CHART_TOOLTIP_STYLE = {
   border: '1px solid #e7ecef',
@@ -24,7 +24,18 @@ export function useIntelligenceToken() {
     return session.token;
   }
 
-  return { token, signInDemo };
+  async function signInCredentials(email, password) {
+    const session = await loginAccount({ email, password });
+    const role = session?.user?.role;
+    if (role && !['intelligence', 'admin'].includes(role)) {
+      clearAuthSession(role);
+      throw new Error(`Account role is "${role}", not "intelligence" or "admin".`);
+    }
+    setToken(session.token);
+    return session.token;
+  }
+
+  return { token, signInDemo, signInCredentials };
 }
 
 export function IntelligenceHeader({ eyebrow = 'SMART INTELLIGENCE PORTAL', title, subtitle, onRefresh, loading, backTo = '/intelligence', backLabel = 'Intelligence Overview' }) {
@@ -72,7 +83,21 @@ export function IntelligenceDemoNotice({ notice }) {
 
 export function IntelligenceAuthPrompt({ onSignIn, error }) {
   const [busy, setBusy] = useState(false);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [showCredentials, setShowCredentials] = useState(true);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
+
+  useEffect(() => {
+    fetchAuthStatus()
+      .then((res) => {
+        const enabled = Boolean(res?.data?.demoAuthEnabled);
+        setDemoAuthEnabled(enabled);
+        setShowCredentials(!enabled);
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSignIn() {
     setBusy(true);
@@ -86,18 +111,65 @@ export function IntelligenceAuthPrompt({ onSignIn, error }) {
     }
   }
 
+  async function handleCredentialLogin(event) {
+    event.preventDefault();
+    setBusy(true);
+    setLocalError('');
+    try {
+      const session = await loginAccount({ email, password });
+      const role = session?.user?.role;
+      if (role && !['intelligence', 'admin'].includes(role)) {
+        clearAuthSession(role);
+        throw new Error(`Account role is "${role}", not "intelligence" or "admin".`);
+      }
+    } catch (err) {
+      setLocalError(err.message || 'Sign-in failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="login-callout">
-      <div>
-        <strong>Sign in to Smart Intelligence workspace</strong>
-        <span>
-          {error || 'Operational AI insights and analytics require an Intelligence or Admin session token.'}
-        </span>
-        {localError && <span style={{ color: '#a64e40' }}>{localError}</span>}
+    <div className="panel" style={{ marginBottom: 14 }}>
+      <div className="login-callout" style={{ marginBottom: showCredentials ? 12 : 0 }}>
+        <div>
+          <strong>Sign in to Smart Intelligence workspace</strong>
+          <span>
+            {error || 'Operational AI insights and analytics require an Intelligence or Admin account.'}
+          </span>
+          {localError && <span style={{ color: '#a64e40' }}>{localError}</span>}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {demoAuthEnabled && (
+            <button type="button" className="button button-primary" onClick={() => void handleSignIn()} disabled={busy}>
+              <LogIn size={15} /> {busy ? 'Signing in…' : 'Intelligence Demo Sign In'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setShowCredentials((v) => !v)}
+          >
+            {showCredentials ? 'Hide email login' : 'Sign in with email'}
+          </button>
+        </div>
       </div>
-      <button type="button" className="button button-primary" onClick={() => void handleSignIn()} disabled={busy}>
-        <LogIn size={15} /> {busy ? 'Signing in…' : 'Intelligence Demo Sign In'}
-      </button>
+
+      {showCredentials && (
+        <form onSubmit={handleCredentialLogin} className="module-form" style={{ marginBottom: 0 }}>
+          <label className="form-field">
+            Staff email (Intelligence or Admin)
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="analyst@apsrtc-smart-track.app" />
+          </label>
+          <label className="form-field">
+            Password
+            <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" />
+          </label>
+          <button type="submit" className="button button-primary form-submit" disabled={busy}>
+            <LogIn size={14} /> {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

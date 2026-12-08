@@ -16,6 +16,7 @@ import {
   clearAuthSession,
   createDemoSession,
   fetchAssistanceRequests,
+  fetchAuthStatus,
   fetchCrewMe,
   fetchNotifications,
   fetchSosAlerts,
@@ -295,10 +296,21 @@ export function useCrewContext(token) {
 }
 
 export function CrewAuthGate({ auth, onSignedIn, title = 'Crew Operational Sign-In' }) {
-  const [mode, setMode] = useState('demo');
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
+  const [mode, setMode] = useState('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    fetchAuthStatus()
+      .then((res) => {
+        const enabled = Boolean(res?.data?.demoAuthEnabled);
+        setDemoAuthEnabled(enabled);
+        setMode(enabled ? 'demo' : 'credentials');
+      })
+      .catch(() => {});
+  }, []);
 
   if (auth.token) return null;
 
@@ -328,21 +340,27 @@ export function CrewAuthGate({ auth, onSignedIn, title = 'Crew Operational Sign-
       <div className="panel-heading" style={{ marginBottom: 12 }}>
         <div>
           <h2>{title}</h2>
-          <p>Select a demonstration crew profile (Vijayawada, Visakhapatnam, or Paderu Ghat) or sign in with crew credentials.</p>
+          <p>
+            {demoAuthEnabled
+              ? 'Select a demonstration crew profile (Vijayawada, Visakhapatnam, or Paderu Ghat) or sign in with crew credentials.'
+              : 'Sign in with your crew staff credentials provisioned in the Admin portal.'}
+          </p>
         </div>
         <span className="status-pill monitoring">
-          <i /> DEMO AUTH
+          <i /> {demoAuthEnabled ? 'DEMO AUTH' : 'STAFF AUTH'}
         </span>
       </div>
 
       <div className="auth-tabs">
-        <button
-          type="button"
-          className={`auth-tab ${mode === 'demo' ? 'active' : ''}`}
-          onClick={() => setMode('demo')}
-        >
-          <UserCheck size={14} /> Demo Crew Roster
-        </button>
+        {demoAuthEnabled && (
+          <button
+            type="button"
+            className={`auth-tab ${mode === 'demo' ? 'active' : ''}`}
+            onClick={() => setMode('demo')}
+          >
+            <UserCheck size={14} /> Demo Crew Roster
+          </button>
+        )}
         <button
           type="button"
           className={`auth-tab ${mode === 'credentials' ? 'active' : ''}`}

@@ -122,6 +122,10 @@ export async function logoutAccount(role) {
 }
 
 export const fetchCurrentUser = (token) => apiRequest('/auth/me', { token });
+export const fetchAuthStatus = () => apiRequest('/auth/status');
+export const fetchStaffUsers = (token) => apiRequest('/auth/users', { token: token || readDemoToken('admin') });
+export const createStaffUser = (data, token) => apiRequest('/auth/users', { method: 'POST', body: JSON.stringify(data), token: token || readDemoToken('admin') });
+export const updateStaffUser = (id, data, token) => apiRequest(`/auth/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data), token: token || readDemoToken('admin') });
 
 // Journeys, Paderu network, Stops & Live Fleet
 function toQuery(params = {}) {

@@ -27,12 +27,15 @@ import {
   createAssistanceRequest,
   createDemoSession,
   createSosAlert,
+  fetchAuthStatus,
   fetchBusGpsHistory,
   fetchGpsBus,
   fetchGpsFleet,
+  fetchPassengerMe,
   fetchStops,
   onAuthChange,
   readActiveToken,
+  updatePassengerMe,
 } from '../../lib/api.js';
 import { getDemoSocket, subscribeBus, subscribeRoute } from '../../lib/socket.js';
 import { routeProgressPercent } from './passengerUtils.js';
@@ -77,6 +80,7 @@ export default function FollowJourney() {
   const [trustedStatus, setTrustedStatus] = useState('');
 
   const [hasPassengerAuth, setHasPassengerAuth] = useState(() => Boolean(readActiveToken('passenger')));
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [sosMessage, setSosMessage] = useState('');
   const [sosBusy, setSosBusy] = useState(false);
   const [assistCategory, setAssistCategory] = useState('boarding_help');
@@ -84,6 +88,34 @@ export default function FollowJourney() {
   const [assistBusy, setAssistBusy] = useState(false);
 
   useEffect(() => onAuthChange(() => setHasPassengerAuth(Boolean(readActiveToken('passenger')))), []);
+
+  useEffect(() => {
+    fetchAuthStatus()
+      .then((res) => setDemoAuthEnabled(Boolean(res?.data?.demoAuthEnabled)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!hasPassengerAuth) return;
+    fetchPassengerMe(readActiveToken('passenger'))
+      .then((res) => {
+        const passenger = res?.data?.passenger;
+        if (!passenger) return;
+        if (passenger.trustedContact?.name || passenger.trustedContact?.contact) {
+          const nextContact = {
+            name: passenger.trustedContact.name || '',
+            contact: passenger.trustedContact.contact || '',
+          };
+          setTrustedContact(nextContact);
+          localStorage.setItem('apsrtc.passenger.trustedContact', JSON.stringify(nextContact));
+        }
+        if (passenger.activeFollowPlan?.segments?.length) {
+          setPlan((current) => current ?? passenger.activeFollowPlan);
+          localStorage.setItem('apsrtc.passenger.follow', JSON.stringify(passenger.activeFollowPlan));
+        }
+      })
+      .catch(() => {});
+  }, [hasPassengerAuth]);
 
   const activeSegmentIndex = Number(plan?.activeSegmentIndex ?? 0);
   const segment = plan?.segments?.[activeSegmentIndex] ?? plan?.segments?.[0];
@@ -293,6 +325,9 @@ export default function FollowJourney() {
       busNumber: matchedBus?.busNumber ?? plan.busNumber,
     };
     localStorage.setItem('apsrtc.passenger.follow', JSON.stringify(nextPlan));
+    if (readActiveToken('passenger')) {
+      void updatePassengerMe({ activeFollowPlan: nextPlan }).catch(() => {});
+    }
     setPlan(nextPlan);
     setNotice(`Switched view to Leg ${index + 1}: ${targetSeg.from} → ${targetSeg.to}.`);
   }
@@ -311,8 +346,11 @@ export default function FollowJourney() {
   function clearPlan() {
     localStorage.removeItem('apsrtc.passenger.follow');
     localStorage.removeItem('apsrtc.passenger.notified');
+    if (readActiveToken('passenger')) {
+      void updatePassengerMe({ activeFollowPlan: null }).catch(() => {});
+    }
     setPlan(null);
-    setNotice('Saved follow state cleared from this browser.');
+    setNotice('Saved follow state cleared.');
   }
 
   const shareSummaryText = useMemo(() => {
@@ -355,10 +393,19 @@ export default function FollowJourney() {
     }
   }
 
-  function saveTrustedContact(event) {
+  async function saveTrustedContact(event) {
     event.preventDefault();
     localStorage.setItem('apsrtc.passenger.trustedContact', JSON.stringify(trustedContact));
-    setTrustedStatus(`Saved trusted contact ${trustedContact.name || 'details'} locally.`);
+    if (readActiveToken('passenger')) {
+      try {
+        await updatePassengerMe({ trustedContact });
+        setTrustedStatus(`Saved trusted contact ${trustedContact.name || 'details'} to your passenger account.`);
+        return;
+      } catch {
+        // Fall through to local save notice if API call fails
+      }
+    }
+    setTrustedStatus(`Saved trusted contact ${trustedContact.name || 'details'} in this browser.`);
   }
 
   async function notifyTrustedContact() {
@@ -367,6 +414,9 @@ export default function FollowJourney() {
       return;
     }
     localStorage.setItem('apsrtc.passenger.trustedContact', JSON.stringify(trustedContact));
+    if (readActiveToken('passenger')) {
+      void updatePassengerMe({ trustedContact }).catch(() => {});
+    }
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(shareSummaryText).catch(() => {});
     }
@@ -377,6 +427,9 @@ export default function FollowJourney() {
 
   async function ensurePassengerAuth() {
     if (readActiveToken('passenger')) return readActiveToken('passenger');
+    if (!demoAuthEnabled) {
+      throw new Error('Sign in or create a free passenger account on the Profile page to send persistent SOS or assistance requests.');
+    }
     const session = await createDemoSession('passenger');
     setHasPassengerAuth(true);
     return session.token;
@@ -710,7 +763,7 @@ export default function FollowJourney() {
         <section className="panel trusted-contact-card">
           <div className="passenger-subhead">
             <strong><UserCheck size={15} /> Notify a trusted contact</strong>
-            <span>Stored locally in browser</span>
+            <span>{hasPassengerAuth ? 'Saved to your account & browser' : 'Saved in browser (sign in to sync)'}</span>
           </div>
           <p className="muted-copy">Save a family member or friend’s phone/email to send your live bus number and ETA in one tap.</p>
           <form className="trusted-form" onSubmit={saveTrustedContact}>
@@ -748,7 +801,7 @@ export default function FollowJourney() {
         <section className="panel sos-card">
           <div className="passenger-subhead">
             <strong><ShieldAlert size={15} /> On-trip Assistance &amp; Emergency SOS</strong>
-            <span>{hasPassengerAuth ? 'Signed in' : 'Auto demo auth on send'}</span>
+            <span>{hasPassengerAuth ? 'Signed in' : demoAuthEnabled ? 'Auto demo auth on send' : 'Requires passenger sign-in'}</span>
           </div>
           <p className="muted-copy">
             Send a demo assistance request to bus crew or an SOS alert to Operations Control. Real emergencies: dial <strong>112</strong> or APSRTC Helpline <strong>149</strong>.

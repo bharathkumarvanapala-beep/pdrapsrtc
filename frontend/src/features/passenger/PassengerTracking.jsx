@@ -22,6 +22,8 @@ import {
   fetchGpsBus,
   fetchGpsFleet,
   fetchSimulationStatus,
+  readActiveToken,
+  updatePassengerMe,
 } from '../../lib/api.js';
 import { getDemoSocket, subscribeBus, subscribeRoute } from '../../lib/socket.js';
 import { routeProgressPercent } from './passengerUtils.js';
@@ -282,6 +284,9 @@ export default function PassengerTracking() {
       label: 'Tracked itinerary',
     };
     localStorage.setItem('apsrtc.passenger.follow', JSON.stringify(plan));
+    if (readActiveToken('passenger')) {
+      void updatePassengerMe({ activeFollowPlan: plan }).catch(() => {});
+    }
   }
 
   const trackingStatus = selectedBus?.trackingStatus ?? (selectedBus?.gpsSource === 'simulated' ? 'simulated' : 'unavailable');

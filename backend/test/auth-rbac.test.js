@@ -216,3 +216,95 @@ test('RBAC, trip crewId redaction, and request validation reject unauthorized/ma
   });
   assert.equal(badJwt.status, 401);
 });
+
+test('auth status, admin portal user provisioning, and passenger follow-plan persistence work end-to-end', async () => {
+  const statusRes = await invokeApp(app, { method: 'GET', url: '/api/auth/status' });
+  assert.equal(statusRes.status, 200);
+  assert.equal(typeof statusRes.json.data.demoAuthEnabled, 'boolean');
+
+  const passenger = await demoLogin('passenger', 'passenger-demo-01');
+  const admin = await demoLogin('admin');
+
+  // Non-admin cannot list or provision staff accounts
+  const forbiddenUsers = await invokeApp(app, {
+    method: 'GET',
+    url: '/api/auth/users',
+    headers: { Authorization: `Bearer ${passenger.token}` },
+  });
+  assert.equal(forbiddenUsers.status, 403);
+
+  // Admin creates a persistent crew account without explicit profileId (auto-creates Crew record)
+  const crewEmail = `crew.staff.${Date.now()}@example.com`;
+  const createCrewUser = await invokeApp(app, {
+    method: 'POST',
+    url: '/api/auth/users',
+    headers: { Authorization: `Bearer ${admin.token}` },
+    body: { name: 'QA Persistent Driver', email: crewEmail, password: 'CrewPassword1!', role: 'crew' },
+  });
+  assert.equal(createCrewUser.status, 201);
+  assert.equal(createCrewUser.json.data.role, 'crew');
+  assert.equal(createCrewUser.json.data.passwordHash, undefined);
+  assert.ok(createCrewUser.json.data.profileId);
+
+  const crewLogin = await invokeApp(app, {
+    method: 'POST',
+    url: '/api/auth/login',
+    body: { email: crewEmail, password: 'CrewPassword1!' },
+  });
+  assert.equal(crewLogin.status, 200);
+
+  const crewMe = await invokeApp(app, {
+    method: 'GET',
+    url: '/api/crew/me',
+    headers: { Authorization: `Bearer ${crewLogin.json.token}` },
+  });
+  assert.equal(crewMe.status, 200);
+  assert.equal(crewMe.json.data.crew.displayName, 'QA Persistent Driver');
+
+  // Admin disables the account, blocking subsequent login
+  const disableRes = await invokeApp(app, {
+    method: 'PATCH',
+    url: `/api/auth/users/${createCrewUser.json.data.id}`,
+    headers: { Authorization: `Bearer ${admin.token}` },
+    body: { active: false },
+  });
+  assert.equal(disableRes.status, 200);
+  assert.equal(disableRes.json.data.active, false);
+
+  const blockedLogin = await invokeApp(app, {
+    method: 'POST',
+    url: '/api/auth/login',
+    body: { email: crewEmail, password: 'CrewPassword1!' },
+  });
+  assert.equal(blockedLogin.status, 403);
+
+  // Passenger persists trustedContact and activeFollowPlan via PATCH /api/passenger/me
+  const saveFollowRes = await invokeApp(app, {
+    method: 'PATCH',
+    url: '/api/passenger/me',
+    headers: { Authorization: `Bearer ${passenger.token}` },
+    body: {
+      trustedContact: { name: 'Home Contact', contact: '9876543210' },
+      activeFollowPlan: {
+        origin: 'Paderu',
+        destination: 'Visakhapatnam',
+        busId: 'bus-pdr-01',
+        busNumber: 'AP 39 P 9012',
+        activeSegmentIndex: 0,
+        segments: [{ routeCode: 'PDR-VSK-01', from: 'Paderu', to: 'Visakhapatnam' }],
+      },
+    },
+  });
+  assert.equal(saveFollowRes.status, 200);
+  assert.equal(saveFollowRes.json.data.trustedContact.name, 'Home Contact');
+  assert.equal(saveFollowRes.json.data.activeFollowPlan.busId, 'bus-pdr-01');
+
+  const clearFollowRes = await invokeApp(app, {
+    method: 'PATCH',
+    url: '/api/passenger/me',
+    headers: { Authorization: `Bearer ${passenger.token}` },
+    body: { activeFollowPlan: null },
+  });
+  assert.equal(clearFollowRes.status, 200);
+  assert.equal(clearFollowRes.json.data.activeFollowPlan, null);
+});

@@ -116,6 +116,22 @@ export const passengerMePatchSchema = z.object({
     boardingAlerts: z.boolean().optional(),
     serviceAdvisories: z.boolean().optional(),
   }).optional(),
+  trustedContact: z.object({
+    name: z.string().trim().max(80).optional().default(''),
+    contact: z.string().trim().max(80).optional().default(''),
+  }).optional(),
+  activeFollowPlan: z.object({
+    origin: z.string().trim().max(120).optional().default(''),
+    destination: z.string().trim().max(120).optional().default(''),
+    busId: z.string().trim().max(80).optional().default(''),
+    busNumber: z.string().trim().max(40).optional().default(''),
+    activeSegmentIndex: z.coerce.number().int().min(0).max(10).optional().default(0),
+    durationMins: z.coerce.number().min(0).max(3000).optional(),
+    transferCount: z.coerce.number().int().min(0).max(10).optional(),
+    selectedAt: z.string().trim().max(60).optional(),
+    label: z.string().trim().max(100).optional(),
+    segments: z.array(z.record(z.string(), z.any())).max(5).optional().default([]),
+  }).nullable().optional(),
 }).refine((value) => Object.keys(value).length > 0, 'Provide at least one field to update.');
 
 export const savedPassengerSchema = z.object({

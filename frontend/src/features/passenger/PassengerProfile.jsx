@@ -22,6 +22,7 @@ import {
   addSavedPassenger,
   apiRequest,
   createDemoSession,
+  fetchAuthStatus,
   fetchPassengerMe,
   fetchStops,
   loginAccount,
@@ -40,6 +41,7 @@ export default function PassengerProfile() {
   const [activeUser, setActiveUser] = useState(() => readActiveUser('passenger'));
   const [authTab, setAuthTab] = useState('login');
   const [authForm, setAuthForm] = useState({ name: '', email: '', phone: '', homeCity: '', password: '' });
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [demoProfiles, setDemoProfiles] = useState([]);
   const [selectedDemoId, setSelectedDemoId] = useState('');
 
@@ -81,10 +83,12 @@ export default function PassengerProfile() {
     Promise.all([
       apiRequest('/routes').catch(() => ({ data: [] })),
       fetchStops().catch(() => ({ data: [] })),
+      fetchAuthStatus().catch(() => ({ data: { demoAuthEnabled: false } })),
       apiRequest('/auth/demo-profiles').catch(() => ({ data: { passengers: [] } })),
-    ]).then(([routeRes, stopRes, demoRes]) => {
+    ]).then(([routeRes, stopRes, statusRes, demoRes]) => {
       setRoutes(routeRes.data ?? []);
       setStops(stopRes.data ?? []);
+      setDemoAuthEnabled(Boolean(statusRes?.data?.demoAuthEnabled));
       const profiles = demoRes?.data?.passengers ?? [];
       setDemoProfiles(profiles);
       if (profiles[0]?.id) setSelectedDemoId(profiles[0].id);
@@ -375,24 +379,35 @@ export default function PassengerProfile() {
             )}
           </section>
 
-          <section className="panel demo-auth-card">
-            <div className="eyebrow"><span className="eyebrow-line" />QUICK DEMO ACCESS</div>
-            <h2>Try with a demonstration profile</h2>
-            <p>Demo mode creates a local short-lived JWT without needing registration. Not connected to official APSRTC accounts.</p>
-            {demoProfiles.length > 0 && (
-              <label className="form-field">
-                Choose sample passenger
-                <select value={selectedDemoId} onChange={(e) => setSelectedDemoId(e.target.value)}>
-                  {demoProfiles.map((p) => (
-                    <option key={p.id} value={p.id}>{p.displayName} ({p.homeCity || 'AP'})</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button type="button" className="button button-secondary" onClick={handleDemoSignIn} disabled={saving}>
-              <Sparkles size={14} /> Demo passenger sign in
-            </button>
-          </section>
+          {demoAuthEnabled ? (
+            <section className="panel demo-auth-card">
+              <div className="eyebrow"><span className="eyebrow-line" />QUICK DEMO ACCESS</div>
+              <h2>Try with a demonstration profile</h2>
+              <p>Demo mode creates a local short-lived JWT without needing registration. Not connected to official APSRTC accounts.</p>
+              {demoProfiles.length > 0 && (
+                <label className="form-field">
+                  Choose sample passenger
+                  <select value={selectedDemoId} onChange={(e) => setSelectedDemoId(e.target.value)}>
+                    {demoProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.displayName} ({p.homeCity || 'AP'})</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button type="button" className="button button-secondary" onClick={handleDemoSignIn} disabled={saving}>
+                <Sparkles size={14} /> Demo passenger sign in
+              </button>
+            </section>
+          ) : (
+            <section className="panel demo-auth-card">
+              <div className="eyebrow"><span className="eyebrow-line" />PERSISTENT ACCOUNT STORAGE</div>
+              <h2>Saved permanently in MongoDB</h2>
+              <p>Create an account or sign in to preserve your bookings, saved co-travellers, trusted contact, followed journey, complaints, and preferences across devices.</p>
+              <button type="button" className="button button-secondary" onClick={() => setAuthTab('register')}>
+                <UserPlus size={14} /> Create free passenger account
+              </button>
+            </section>
+          )}
         </div>
       ) : (
         <>

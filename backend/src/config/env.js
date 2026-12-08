@@ -37,6 +37,16 @@ const envSchema = z.object({
   GPS_LIVE_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(60),
   GPS_AGING_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(180),
   GPS_STALE_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().trim().optional().transform((value) => value || undefined),
+  BOOTSTRAP_ADMIN_PASSWORD: z.string().optional().transform((value) => value || undefined),
+  BOOTSTRAP_ADMIN_NAME: z.string().trim().optional().transform((value) => value || 'Operations Admin'),
+  BOOTSTRAP_CREW_EMAIL: z.string().trim().optional().transform((value) => value || undefined),
+  BOOTSTRAP_CREW_PASSWORD: z.string().optional().transform((value) => value || undefined),
+  BOOTSTRAP_CREW_NAME: z.string().trim().optional().transform((value) => value || 'Duty Crew Officer'),
+  BOOTSTRAP_CREW_PROFILE_ID: z.string().trim().optional().transform((value) => value || 'crew-01'),
+  BOOTSTRAP_INTELLIGENCE_EMAIL: z.string().trim().optional().transform((value) => value || undefined),
+  BOOTSTRAP_INTELLIGENCE_PASSWORD: z.string().optional().transform((value) => value || undefined),
+  BOOTSTRAP_INTELLIGENCE_NAME: z.string().trim().optional().transform((value) => value || 'Transit Intelligence Analyst'),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && (!value.JWT_SECRET || value.JWT_SECRET.length < 32)) {
     context.addIssue({ code: 'custom', path: ['JWT_SECRET'], message: 'Production requires a JWT_SECRET of at least 32 characters.' });

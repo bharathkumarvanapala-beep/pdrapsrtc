@@ -22,6 +22,7 @@ import {
   cancelBooking,
   createBooking,
   createDemoSession,
+  fetchAuthStatus,
   fetchBookings,
   fetchFleet,
   fetchPassengerMe,
@@ -199,6 +200,7 @@ export default function Reservations() {
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [signingInDemo, setSigningInDemo] = useState(false);
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -213,6 +215,9 @@ export default function Reservations() {
 
   useEffect(() => {
     syncAuth();
+    fetchAuthStatus()
+      .then((res) => setDemoAuthEnabled(Boolean(res?.data?.demoAuthEnabled)))
+      .catch(() => {});
     return onAuthChange(syncAuth);
   }, [syncAuth]);
 
@@ -635,7 +640,7 @@ export default function Reservations() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {!isPassengerAuth && (
+          {!isPassengerAuth && demoAuthEnabled && (
             <button
               type="button"
               className="button button-primary"
@@ -645,7 +650,7 @@ export default function Reservations() {
               {signingInDemo ? 'Starting...' : 'Start Demo Passenger Session'}
             </button>
           )}
-          <Link to="/passenger/profile" className="button button-secondary">
+          <Link to="/passenger/profile" className={`button ${!isPassengerAuth && !demoAuthEnabled ? 'button-primary' : 'button-secondary'}`}>
             {isPassengerAuth ? 'Manage Profile & Co-travellers' : 'Sign in / Register'}
           </Link>
         </div>

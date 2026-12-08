@@ -26,6 +26,7 @@ import {
   createLostProperty,
   createSosAlert,
   fetchAssistanceRequests,
+  fetchAuthStatus,
   fetchGpsFleet,
   fetchLostProperty,
   fetchPaderuNetwork,
@@ -102,6 +103,7 @@ function gpsBadgeClass(status) {
 export default function JourneyAssistance() {
   const [tab, setTab] = useState('request');
   const [token, setToken] = useState(() => readActiveToken('passenger'));
+  const [demoAuthEnabled, setDemoAuthEnabled] = useState(false);
   const [buses, setBuses] = useState([]);
   const [stops, setStops] = useState([]);
   const [paderu, setPaderu] = useState(null);
@@ -127,10 +129,12 @@ export default function JourneyAssistance() {
       fetchGpsFleet().catch(() => ({ data: [] })),
       fetchStops().catch(() => ({ data: [] })),
       fetchPaderuNetwork().catch(() => null),
-    ]).then(([fleetRes, stopRes, paderuRes]) => {
+      fetchAuthStatus().catch(() => ({ data: { demoAuthEnabled: false } })),
+    ]).then(([fleetRes, stopRes, paderuRes, authStatusRes]) => {
       setBuses(fleetRes.data ?? []);
       setStops(stopRes.data ?? []);
       setPaderu(paderuRes?.data ?? paderuRes ?? null);
+      setDemoAuthEnabled(Boolean(authStatusRes?.data?.demoAuthEnabled));
     });
   }, []);
 
@@ -339,10 +343,14 @@ export default function JourneyAssistance() {
             <span>Use your passenger account or quick demo sign-in. Official phone helplines and AI troubleshooting need no sign-in.</span>
           </div>
           <div className="selection-card-actions">
-            <button type="button" className="button button-primary" onClick={handleDemoSignIn}>
-              <LogIn size={14} /> Demo sign in
-            </button>
-            <Link className="button button-secondary" to="/passenger/profile">Account login</Link>
+            {demoAuthEnabled && (
+              <button type="button" className="button button-primary" onClick={handleDemoSignIn}>
+                <LogIn size={14} /> Demo sign in
+              </button>
+            )}
+            <Link className={`button ${demoAuthEnabled ? 'button-secondary' : 'button-primary'}`} to="/passenger/profile">
+              Sign in / Create account
+            </Link>
           </div>
         </div>
       )}
